@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  # 1. Database - starts first, everything depends on it
+  mongo:
+    image: mongo:6
+    restart: always
+    volumes:
+      - mongo_data:/data/db
+
+  # 2. Python/Flask banking API - depends on mongo
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "5000:5000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/bank_app
+      - SECRET_KEY=supersecretkey
+    depends_on:
+      - mongo
+
+  # 3. JavaScript transactions microservice - depends on mongo
+  #    EXPOSE in Dockerfile is 3000, so container port is 3000
+  #    We map host 3001 -> container 3000 to avoid conflict with frontend
+  transactions:
+    build: ./transactions
+    ports:
+      - "3001:3000"
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/bank_app
+      - PORT=3000
+    depends_on:
+      - mongo
+
+  # 4. Static HTML front-end - depends on backend
+  studentportfolio:
+    build: ./studentportfolio
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+  # 5. Nginx reverse proxy - routes all browser traffic, starts last
+  #    Mounts nginx.conf as a conf.d file (not the whole nginx.conf)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - studentportfolio
+      - backend
+      - transactions
+
+volumes:
+  mongo_data:
